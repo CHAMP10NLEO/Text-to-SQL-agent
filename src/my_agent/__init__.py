@@ -1,30 +1,33 @@
-import os
-from dotenv import load_dotenv
-from openai import OpenAI
+from my_agent.agent.core import TextToSQLAgent
+from my_agent.config import get_settings
+from my_agent.db.init_sample_db import init_ecommerce_db
 
 def main() -> None:
-    #加载.env文件的环境变量
-    load_dotenv()
+    settings = get_settings()
+    init_ecommerce_db(settings.db_path)
+    agent = TextToSQLAgent(settings)
 
-    base_url = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1")
-    api_key = os.getenv("LLM_API_KEY", "ollama")
-    model_name = os.getenv("LLM_MODEL_NAME", "qwen2.5-coder:7b")
+    print("=" * 50)
+    print(f"Text-To-SQL Agent已启动 | 模型：{settings.llm_model_name}")
+    print(f"数据库：{settings.db_path} | 输入'exit'推出")
+    print("=" * 50)
 
-    #初始化客户端
-    client = OpenAI(base_url=base_url, api_key=api_key)
+    while True:
+        question = input("\n请输入分析问题：").strip()
+        if not question:
+            continue
+        if question.lower() in {"exit", "quit", "q"}:
+            break
 
-    print(f"正在连接模型：{model_name}({base_url}) ...")
+        res = agent.run(question)
+        print("\n--- 运行轨迹 ---")
+        for step in res.trace_steps:
+            print(f"  • {step}")
 
-    #发送一条最简单的测试对话
-    response = client.chat.completions.create(
-        model=model_name,
-        messages=[
-            {"role":"system","content":"你是一个简洁的技术助手"},
-            {"role":"user","content":"用一句话告诉我：什么是Text-to-SQL？"}
-        ],
-        temperature=0.1
-    )
-
-    print("\n模型回复：")
-    print(response.choices[0].message.content)
-    
+        if res.success:
+            print(f"\n[最终SQL] {res.sql}")
+            if res.data is not None and not res.data.empty:
+                print("\n[查询结果预览]")
+                print(res.data.head(10).to_string(index=False))
+        print(f"\n[分析结论] ({res.elapsed_seconds}s, 尝试{res.attempts}次)\n{res.answer}")
+        
