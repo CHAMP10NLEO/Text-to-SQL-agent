@@ -130,7 +130,7 @@ def init_ecommerce_db(db_path: str) -> None:
 
 
 def import_csv_to_db(csv_path: str, table_name: str, db_path: str) -> int:
-    """将CSV文件导入SQlite指定表，返回导入行数"""
+    """将CSV文件导入SQLite指定表，返回导入行数"""
     df = pd.read_csv(csv_path)
     engine = create_engine(f"sqlite:///{Path(db_path).as_posix()}")
     df.to_sql(table_name, engine, if_exists="replace" ,index=False)

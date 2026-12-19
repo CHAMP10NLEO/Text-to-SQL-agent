@@ -1,7 +1,9 @@
 import json
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Any
 import pandas as pd
 from openai import OpenAI
 
@@ -33,6 +35,8 @@ class AgentResult:
     answer: str = ""
     error: str = ""
     elapsed_seconds: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
 
 def _parse_json_response(content: str) -> dict:
@@ -53,12 +57,26 @@ class TextToSQLAgent:
             timeout=60.0
         )
 
+
     def run(self, question: str) -> AgentResult:
+        """同步执行接口（供CLI与评测脚本调用）"""
+        final_result: AgentResult | None = None
+        for event in self.run_stream(question):
+            if event["event"] == "final_answer":
+                final_result = event["data"]["result"]
+        assert final_result is not None
+        return final_result
+
+
+    def run_stream(self, question: str) -> Iterator[dict[str, Any]]:
+        """流式执行生成器：每完成关键节点立刻yield事件，供FastAPI SSE实时推送"""
         start_time = time.perf_counter()
         result = AgentResult(question=question, success=False)
 
         schema_ctx = get_schema_context(self.settings.db_path)
-        result.trace_steps.append("已加载数据库表结构（Schema）")
+        step_msg = "已加载数据库表结构（Schema）"
+        result.trace_steps.append(step_msg)
+        yield {"event": "schema_loaded", "data": {"message": step_msg}}
 
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -76,6 +94,10 @@ class TextToSQLAgent:
                 temperature=0.1,
                 response_format={"type": "json_object"}
             )
+            if getattr(resp, "usage", None):
+                result.prompt_tokens += resp.usage.prompt_tokens or 0
+                result.completion_tokens += resp.usage.completion_tokens or 0
+
             raw_content = resp.choices[0].message.content or "{}"
             messages.append({"role": "assistant", "content": raw_content})
 
@@ -86,6 +108,10 @@ class TextToSQLAgent:
             except json.JSONDecodeError as e:
                 err_msg = f"JSON格式解析失败: {e}"
                 result.trace_steps.append(f"第{attempt}次尝试失败 -> {err_msg}")
+                yield {
+                    "event": "retrying",
+                    "data": {"attempt": attempt, "reason": err_msg}
+                }
                 messages.append(
                     {"role": "user", "content": f"输出格式有误（{err_msg}），请严格返回JSON"}
                 )
@@ -97,16 +123,25 @@ class TextToSQLAgent:
                 result.trace_steps.append(f"第{attempt}次中止 -> {result.error}")
                 break
 
+            yield {
+                "event": "sql_generated",
+                "data": {"attempt": attempt, "thought": thought, "sql": candidate_sql},
+            }
+            
             # 安全沙箱校验
             is_safe, safe_sql_or_err = validate_and_rewrite_sql(
                 candidate_sql, default_limit=self.settings.max_rows
             )
             if not is_safe:
                 result.trace_steps.append(f"第{attempt}次被安全拦截 -> {safe_sql_or_err}")
-                if "安全拦截" in safe_sql_or_err and "仅允许SELECT" in safe_sql_or_err:
+                if "仅允许" in safe_sql_or_err and "高危操作" in safe_sql_or_err:
                     result.error = safe_sql_or_err
                     result.answer = f"出于安全考虑，我只能执行数据查询操作({safe_sql_or_err})"
                     break
+                yield {
+                    "event": "retrying",
+                    "data": {"attempt": attempt, "reason": safe_sql_or_err}
+                }
                 messages.append(
                     {
                         "role": "user",
@@ -125,6 +160,14 @@ class TextToSQLAgent:
                 result.trace_steps.append(
                     f"第{attempt}次执行报错 -> {exec_res} | SQL: {safe_sql_or_err}"
                 )
+                yield {
+                    "event": "retrying",
+                    "data": {
+                        "attempt": attempt,
+                        "reason": str(exec_res),
+                        "sql": safe_sql_or_err
+                    }
+                }
                 messages.append(
                     {
                         "role": "user",
@@ -138,7 +181,19 @@ class TextToSQLAgent:
             result.sql = safe_sql_or_err
             result.data = exec_res
             result.trace_steps.append(f"第{attempt}次执行成功，返回{len(exec_res)}行数据")
-            result.answer = self._summarize_answer(question, safe_sql_or_err, exec_res)
+            yield {
+                "event": "sql_executed",
+                "data":{
+                    "attempt": attempt,
+                    "sql": safe_sql_or_err,
+                    "row_count": len(exec_res)
+                }
+            }
+
+            summary, p_tok, c_tok = self._summarize_answer(question, safe_sql_or_err, exec_res)
+            result.answer = summary
+            result.prompt_tokens += p_tok
+            result.completion_tokens += c_tok
             break
 
         if not result.success and not result.answer:
@@ -146,10 +201,10 @@ class TextToSQLAgent:
             result.answer = result.error
 
         result.elapsed_seconds = round(time.perf_counter() - start_time, 2)
-        return result
+        yield {"event": "final_answer", "data": {"result": result}}
 
 
-    def _summarize_answer(self, question: str, sql: str, df: pd.DataFrame) -> str:
+    def _summarize_answer(self, question: str, sql: str, df: pd.DataFrame) -> tuple[str, int, int]:
         preview = df.head(20).to_string(index=False) if not df.empty else "(查询结果为空)"
         resp = self.client.chat.completions.create(
             model=self.settings.llm_model_name,
@@ -162,4 +217,7 @@ class TextToSQLAgent:
             ],
             temperature=0.2
         )
-        return resp.choices[0].message.content or "查询完成"
+        usage = getattr(resp, "usage", None)
+        p_tok = (usage.prompt_tokens or 0) if usage else 0
+        c_tok = (usage.completion_tokens or 0) if usage else 0
+        return resp.choices[0].message.content or "查询完成", p_tok, c_tok

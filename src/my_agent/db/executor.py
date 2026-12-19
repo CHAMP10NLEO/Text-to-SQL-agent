@@ -23,10 +23,10 @@ def get_schema_context(db_path: str) -> str:
 
     sections: list[str] = []
     for table in tables:
-        cols = cur.execute(f"PRAGMA table_info('{table}')").fetchall()  #每行返回6列：序号、字段名、类型、非空约束、默认值、是否主键
+        cols = cur.execute(f"PRAGMA table_info('{table}')").fetchall()  # 每行返回6列：序号、字段名、类型、非空约束、默认值、是否主键
         col_desc = ", ".join(f"{c[1]} {c[2]}" + (" PRIMARY KEY" if c[5] else "") for c in cols)
 
-        fks = cur.execute(f"PRAGMA foreign_key_list('{table}')").fetchall() #fk[2]=被引用的表、fk[3]=本表字段、fk[4]=对方表的字段
+        fks = cur.execute(f"PRAGMA foreign_key_list('{table}')").fetchall() # fk[2]=被引用的表、fk[3]=本表字段、fk[4]=对方表的字段
         fk_desc = "; ".join(f"{fk[3]} -> {fk[2]}({fk[4]})" for fk in fks)
 
         sample_df = pd.read_sql_query(f"SELECT * FROM '{table}' LIMIT 2", conn)
@@ -59,5 +59,38 @@ def execute_readonly_sql(
         if "interrupted" in str(e):
             return False, f"查询执行超过{timeout_seconds}秒，已被终止"
         return False, str(e)
+    finally:
+        conn.close()
+
+        
+def get_tables_info(db_path: str) -> list[dict]:
+    """返回所有表的字段列表与数据行数，供后端接口和前端侧边栏展示"""
+    conn = _connect_readonly(db_path)
+    cur = conn.cursor()
+    try:
+        table_names = [
+            row[0] for row in cur.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'" 
+            ).fetchall()
+        ]
+        tables: list[dict] = []
+        for table in table_names:
+            cols = cur.execute(f"PRAGMA table_info('{table}')").fetchall()
+            row_count = cur.execute(f"SELECT COUNT (*) FROM '{table}'").fetchall()[0]
+            tables.append(
+                {
+                    "table_name": table,
+                    "row_count": row_count,
+                    "columns": [
+                        {
+                            "name": c[1],
+                            "type": c[2],
+                            "primary_key": bool(c[5]),
+                        }
+                        for c in cols
+                    ]
+                }
+            )
+        return tables
     finally:
         conn.close()

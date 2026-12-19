@@ -8,11 +8,17 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "cachetools>=8.0.5",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
     "openai>=3.68.0",
     "pandas>=3.1.2",
+    "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
     "sqlglot>=30.40.0",
     "sqlmodel>=0.0.50",
+    "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
@@ -21,3 +27,8 @@ my-agent = "my_agent:main"
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
