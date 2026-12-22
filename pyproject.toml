@@ -13,11 +13,13 @@ dependencies = [
     "httpx>=0.29.0",
     "openai>=3.68.0",
     "pandas>=3.1.2",
+    "plotly>=7.2.0",
     "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.34",
     "sqlglot>=30.40.0",
     "sqlmodel>=0.0.50",
+    "streamlit>=1.68.0",
     "uvicorn>=0.58.0",
 ]
 
