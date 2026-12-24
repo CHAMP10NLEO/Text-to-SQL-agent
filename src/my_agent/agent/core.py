@@ -49,8 +49,15 @@ def _parse_json_response(content: str) -> dict:
 
 
 class TextToSQLAgent:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self, 
+        settings: Settings,
+        system_prompt: str = SYSTEM_PROMPT,
+        summarize: bool = True,
+    ) -> None:
         self.settings = settings
+        self.system_prompt = system_prompt
+        self.summarize = summarize
         self.client = OpenAI(
             base_url=settings.llm_base_url,
             api_key=settings.llm_api_key,
@@ -79,7 +86,7 @@ class TextToSQLAgent:
         yield {"event": "schema_loaded", "data": {"message": step_msg}}
 
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": self.system_prompt},
             {
                 "role": "user",
                 "content": f"数据库表结构如下: \n{schema_ctx}\n\n用户问题:{question}"
@@ -134,7 +141,7 @@ class TextToSQLAgent:
             )
             if not is_safe:
                 result.trace_steps.append(f"第{attempt}次被安全拦截 -> {safe_sql_or_err}")
-                if "仅允许" in safe_sql_or_err and "高危操作" in safe_sql_or_err:
+                if "仅允许" in safe_sql_or_err or "高危操作" in safe_sql_or_err:
                     result.error = safe_sql_or_err
                     result.answer = f"出于安全考虑，我只能执行数据查询操作({safe_sql_or_err})"
                     break
@@ -190,12 +197,15 @@ class TextToSQLAgent:
                 }
             }
 
-            summary, p_tok, c_tok = self._summarize_answer(question, safe_sql_or_err, exec_res)
-            result.answer = summary
-            result.prompt_tokens += p_tok
-            result.completion_tokens += c_tok
+            if self.summarize:
+                summary, p_tok, c_tok = self._summarize_answer(question, safe_sql_or_err, exec_res)
+                result.answer = summary
+                result.prompt_tokens += p_tok
+                result.completion_tokens += c_tok
+            else:
+                result.answer = "(评测模式，已跳过自然语言总结)"
             break
-
+        
         if not result.success and not result.answer:
             result.error = "已达到最大重试次数，仍未能生成可执行SQL"
             result.answer = result.error
