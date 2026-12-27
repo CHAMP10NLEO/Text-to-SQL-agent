@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 
-from my_agent.agent.core import SYSTEM_PROMPT, TextToSQLAgent
+from my_agent.agent.core import SYSTEM_PROMPT, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3, TextToSQLAgent
 from my_agent.config import get_settings
 from my_agent.db.executor import execute_readonly_sql
 from my_agent.db.init_sample_db import init_ecommerce_db
@@ -155,6 +155,17 @@ def main() -> None:
         default="both",
         help="选择评测模式",
     )
+    parser.add_argument(
+        "--tag",
+        default="",
+        help="报告文件后缀标签（如v1_fixed/v2 ），避免覆盖旧报告",
+    )
+    parser.add_argument(
+        "--prompt-version",
+        choices=["v1", "v2", "v3"],
+        default="v1",
+        help="选择 Optimized 模式使用的 Prompt 版本",
+    )
     args = parser.parse_args()
 
     settings = get_settings()
@@ -177,22 +188,32 @@ def main() -> None:
         all_details["baseline"] = d_base
 
     if args.mode in ("both", "optimized"):
+        prompt_map = {
+            "v1": (SYSTEM_PROMPT, "Optimized-V1(基础Few-Shot+3轮自愈)"),
+            "v2": (SYSTEM_PROMPT_V2, "Optimized-V2(增强JOIN/聚合Prompt+3轮自愈)"),
+            "v3": (SYSTEM_PROMPT_V3, "Optimized-V3(收紧分组边界+防误分组)"),
+        }
+        opt_prompt, opt_label = prompt_map[args.prompt_version]
         opt_settings = replace(settings, max_retry=3)
         opt_agent = TextToSQLAgent(
-            opt_settings, system_prompt=SYSTEM_PROMPT, summarize=False
+            opt_settings, system_prompt=opt_prompt, summarize=False
         )
-        m_opt, d_opt = evaluate_mode("Optimized(Few-Shot+3轮自愈)", opt_agent, dataset, settings.db_path)
+        m_opt, d_opt = evaluate_mode(opt_label, opt_agent, dataset, settings.db_path)
         summaries.append(m_opt)
         all_details["optimized"] = d_opt
 
+    suffix = f"_{args.tag}" if args.tag else ""
+    report_path = Path(f"eval/report{suffix}.md")
+    details_path = Path(f"eval/details{suffix}.json")
+
     report_md = build_markdown_report(settings.llm_model_name, summaries)
-    Path("eval/report.md").write_text(report_md, encoding="utf-8")
-    Path("eval/details.json").write_text(
+    report_path.write_text(report_md, encoding="utf-8")
+    details_path.write_text(
         json.dumps(all_details, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
     print("\n" + report_md)
-    print("已保存报告：eval/report.md 和详细结果：eval/details.json")
+    print(f"已保存报告：{report_path} 和详细结果：{details_path}")
 
 
 if __name__ == "__main__":
