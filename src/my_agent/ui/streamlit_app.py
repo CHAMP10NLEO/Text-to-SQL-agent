@@ -181,7 +181,7 @@ with st.sidebar:
         db_icon = "🟢" if health.get("db_ready") else "🔴"
         llm_icon = "🟢" if health.get("llm_reachable") else "🟡"
         st.write(f"{db_icon}数据库：{'就绪' if health.get("db_ready") else '未就绪'}")
-        st.write(f"{llm_icon} Ollama：{'已连接' if health.get("llm_reachable") else '未连通'}")
+        st.write(f"{llm_icon} 模型API：{'已连接' if health.get("llm_reachable") else '未连通'}")
         st.caption(f"当前模型：`{health.get('model', 'unknown')}`")
     else:
         st.error("无法连接FastAPI后端，请确认已启动uvicorn服务")

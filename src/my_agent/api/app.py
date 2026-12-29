@@ -82,9 +82,10 @@ def _serialize_result(result: AgentResult, trace_id: str, cache_hit: bool) -> di
 def health_check() -> dict[str, Any]:
     db_ready = Path(settings.db_path).exists()
     llm_reachable = False
-    ollama_root = settings.llm_base_url.removesuffix("/v1").rstrip("/")
+    base_url = settings.llm_base_url.rstrip("/")
     try:
-        resp = httpx.get(f"{ollama_root}/api/tags", timeout=2.0)
+        headers = {"Authorization": f"Bearer {settings.llm_api_key}"}
+        resp = httpx.get(f"{base_url}/models", headers=headers, timeout=3.0)
         llm_reachable = resp.status_code == 200
     except Exception:
         llm_reachable = False
