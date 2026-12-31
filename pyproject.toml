@@ -6,6 +6,8 @@ readme = "README.md"
 authors = [
     { name = "yorushika", email = "cloudli424@163.com" }
 ]
+license = "LicenseRef-MITNC-1.1"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "cachetools>=8.0.5",

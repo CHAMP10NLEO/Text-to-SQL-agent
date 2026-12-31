@@ -1,6 +1,8 @@
 # Text-to-SQL 数据分析 Agent
 
-基于开源小模型 **`qwen2.5-coder:7b`**（Ollama 本地部署）构建的垂直域数据分析 Agent，融合 **SQL AST 安全沙箱**、**报错自愈循环（Reflection）**、**FastAPI SSE 流式后端**、**TTL 查询缓存**、**全链路可观测日志** 与 **Streamlit 可视化前端**，并通过 **32 题分层评测集** 完成完整的 Prompt 迭代与评测驱动优化。
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
+基于开源小模型 **`qwen2.5-coder:7b`**（Ollama 本地部署）/ **`Qwen/Qwen2.5-7B-Instruct`**（硅基流动云端API平台）构建的垂直域数据分析 Agent，融合 **SQL AST 安全沙箱**、**报错自愈循环（Reflection）**、**FastAPI SSE 流式后端**、**TTL 查询缓存**、**全链路可观测日志** 与 **Streamlit 可视化前端**，并通过 **32 题分层评测集** 完成完整的 Prompt 迭代与评测驱动优化。
 
 ## 核心亮点
 
@@ -17,7 +19,7 @@ flowchart LR
     API --> Cache["TTLCache 查询缓存"]
     API --> Trace["Trace 日志 (JSONL)"]
     API --> Agent["TextToSQLAgent\n(自愈循环 + Prompt V3)"]
-    Agent --> LLM["Ollama\n(qwen2.5-coder:7b)"]
+    Agent --> LLM["Ollama\n(qwen2.5-coder:7b)/\n硅基流动云端API平台\n（Qwen/Qwen2.5-7B-Instruct）"]
     Agent --> Guard["sqlglot AST 安全沙箱"]
     Guard --> DB["SQLite 只读执行器\n(?mode=ro + 超时中断)"]
 ```
@@ -36,7 +38,11 @@ flowchart LR
 
 ## 快速启动
 
-### 方式一：本地开发运行（推荐）
+### 方式一：在线体验（推荐）
+
+浏览器访问`text2sql.asia`或`www.text2sql.asia`
+
+### 方式二：本地开发运行
 
 ```powershell
 # 1. 安装依赖（确保本地 Ollama 已启动并拉取 qwen2.5-coder:7b）
@@ -56,10 +62,11 @@ uv run streamlit run src/my_agent/ui/streamlit_app.py
 ```
 
 访问地址：
+
 - 可视化前端：`http://localhost:8501`
 - 后端 Swagger 文档：`http://localhost:8000/docs`
 
-### 方式二：Docker Compose 一键启动
+### 方式三：Docker Compose 一键启动
 
 ```powershell
 docker compose up --build -d
@@ -90,3 +97,12 @@ my_agent/
 ├── Dockerfile
 └── docker-compose.yml
 ```
+
+## 开源协议
+
+本项目采用 **[MITNC-1.1](https://github.com/the-shop/mitnc)** 协议：
+
+- 保留 MIT 风格的广泛使用权（使用、复制、修改、合并、发布、分发、再许可与销售）；
+- 对「先利用公开知识训练、再限制公众获取研究成果」的 AI 实验室保留全部权利（含文本与数据挖掘权，EU 2019/790 Art. 4(3)）；
+- 个人、初创公司、普通企业与研究机构可自由使用，商业使用、fork 与转售均不受限；
+- 属于 source-available 协议，并非 OSI 开源协议。
